@@ -12,7 +12,7 @@ const cookie = (v, age) => `__Host-stats=${v}; Path=/; Max-Age=${age}; HttpOnly;
 
 export async function dashboard(request, env, url, store) {
   const key = env.DASH_PASSWORD || '';
-  if (key.length < 12) return page('<h1>Shrinewatch stats</h1><p>This page is locked until a password is set. In Cloudflare, add a secret named <b>DASH_PASSWORD</b> with at least 12 characters to this Worker.</p>', 503);
+  if (key.length < 12) return page(`<h1>Shrinewatch stats</h1><p>${key ? 'This page stays locked because the password is too short. In Cloudflare, change the secret <b>DASH_PASSWORD</b> to at least 12 characters.' : 'This page is locked until a password is set. In Cloudflare, add a secret named <b>DASH_PASSWORD</b> with at least 12 characters to this Worker.'}</p>`, 503);
   if (url.pathname === '/stats/login' && request.method === 'POST') {
     if (request.headers.get('Origin') !== url.origin) return page(login('Please try again.'), 403);
     if (!await store.mayTry()) return page(login('Too many wrong passwords. Try again in ten minutes.'), 429);
