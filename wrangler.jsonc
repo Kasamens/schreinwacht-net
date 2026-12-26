@@ -2,7 +2,8 @@
   "name": "schreinwacht-net",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  "workers_dev": true, // the old address: saved copies of the game and Chemlab still use it
+  "routes": [{ "pattern": "net.shrinewatch.com", "custom_domain": true }],
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "STATS", "class_name": "Stats" }, { "name": "HALLS", "class_name": "Hall" }, { "name": "CHEMLAB", "class_name": "Chemlab" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Stats"] }, { "tag": "v3", "new_sqlite_classes": ["Hall"] }, { "tag": "v4", "new_sqlite_classes": ["Chemlab"] }],
   "observability": { "enabled": false }
