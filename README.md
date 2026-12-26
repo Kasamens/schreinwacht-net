@@ -1,6 +1,6 @@
 # Shrinewatch relay
 
-A small Cloudflare Worker for online matches of [Shrinewatch](https://kasamens.github.io/shrinewatch/). When two devices cannot connect directly, it passes their messages on. It stores and logs none of them, and only the game's own page may use it. It fits Cloudflare's free plan.
+A small Cloudflare Worker for online matches of [Shrinewatch](https://shrinewatch.com/). When two devices cannot connect directly, it passes their messages on. It stores and logs none of them, and only the game's own page may use it. It fits Cloudflare's free plan.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Kasamens/shrinewatch/tree/main/relay)
 

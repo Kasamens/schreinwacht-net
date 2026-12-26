@@ -11,7 +11,7 @@ import { Chemlab, cleanVisit } from './chemlab.js';
 export { Stats, Chemlab };
 export { Hall } from './hall.js';
 
-const GAME = ['https://kasamens.github.io']; // pages that may use this relay
+const GAME = ['https://shrinewatch.com', 'https://kasamens.github.io']; // pages that may use this relay
 const allowed = o => GAME.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '');
 const MAX_PLAYERS = 10, MAX_SIZE = 8000, MAX_PER_SECOND = 90;
 
