@@ -1,12 +1,14 @@
 /* Shrinewatch relay: passes the messages of an online match between two players whose devices cannot connect directly.
    One room per six digit code. Nothing of that is stored or logged.
    /hall runs the rooms in which friends meet, fight in turns and watch (hall.js).
-   /stats takes the anonymous match summaries of players who have not switched them off (stats.js), and what players choose to tell us (feedback.js), and shows both to whoever knows the password (dashboard.js). */
+   /stats takes the anonymous match summaries of players who have not switched them off (stats.js), and what players choose to tell us (feedback.js), and shows both to whoever knows the password (dashboard.js).
+   /chemlab takes the same two things from another game, Chemlab, and keeps them apart (chemlab.js). */
 import { DurableObject } from 'cloudflare:workers';
 import { Stats, clean } from './stats.js';
 import { cleanNote } from './feedback.js';
 import { dashboard } from './dashboard.js';
-export { Stats };
+import { Chemlab, cleanVisit } from './chemlab.js';
+export { Stats, Chemlab };
 export { Hall } from './hall.js';
 
 const GAME = ['https://kasamens.github.io']; // pages that may use this relay
@@ -17,6 +19,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url), [, kind, code] = url.pathname.match(/^\/(room|hall)\/(\d{6})$/) || [], side = url.searchParams.get('side');
     if (url.pathname === '/') return new Response('The Shrinewatch relay is running.');
+    if (url.pathname.startsWith('/chemlab/')) return chemlab(request, env, url);
     if (url.pathname.startsWith('/stats')) return stats(request, env, url);
     if (!code || kind === 'room' && !/^[hg]$/.test(side || '')) return new Response('Not found', { status: 404 });
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('WebSocket only', { status: 426 });
@@ -30,12 +33,24 @@ async function stats(request, env, url) {
   const store = env.STATS.get(env.STATS.idFromName('all'));
   if (url.pathname === '/stats/feedback' && request.method === 'POST') return feedback(request, store);
   if (url.pathname !== '/stats/match') return dashboard(request, env, url, store);
+  return take(request, 3000, clean, m => store.save(m));
+}
+
+/* one summary: checked, then stored */
+async function take(request, size, clean, save) {
   if (request.method !== 'POST') return new Response('POST only', { status: 405 });
   if (!allowed(request.headers.get('Origin'))) return new Response('Not allowed', { status: 403 });
-  if (+request.headers.get('Content-Length') > 3000) return new Response('Too big', { status: 413 });
-  const text = await request.text(); let m = null; try { m = text.length <= 3000 ? clean(JSON.parse(text)) : null; } catch { }
-  if (!m) return new Response('Not a match', { status: 400 });
-  const r = await store.save(m); return new Response(null, { status: r === 'saved' ? 204 : 429 });
+  if (+request.headers.get('Content-Length') > size) return new Response('Too big', { status: 413 });
+  const text = await request.text(); let m = null; try { m = text.length <= size ? clean(JSON.parse(text)) : null; } catch { }
+  if (!m) return new Response('Not a summary', { status: 400 });
+  const r = await save(m); return new Response(null, { status: r === 'saved' ? 204 : 429 });
+}
+
+async function chemlab(request, env, url) {
+  const store = env.CHEMLAB.get(env.CHEMLAB.idFromName('all'));
+  if (url.pathname === '/chemlab/visit') return take(request, 24000, cleanVisit, v => store.save(v));
+  if (url.pathname === '/chemlab/feedback' && request.method === 'POST') return feedback(request, store);
+  return new Response('Not found', { status: 404 });
 }
 
 /* the game reads the answer, so that it can tell the player whether the words arrived */

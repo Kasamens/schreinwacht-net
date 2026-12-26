@@ -1,30 +1,32 @@
 /* The private page with the numbers. The password is the secret DASH_PASSWORD, set in Cloudflare and never written down here. */
 import { PAGE } from './feedback.js';
-const DAYS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All']], MODE = { arcade: 'Arcade', cpu: 'Duel the computer', two: 'Two players, one screen', online: 'Online', train: 'Training', first: 'First fight' };
+import { chemlabPage } from './chemlab-page.js';
+export const DAYS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All']], MODE = { arcade: 'Arcade', cpu: 'Duel the computer', two: 'Two players, one screen', online: 'Online', train: 'Training', first: 'First fight' };
 const HERO = { fire: 'Kajin (Fire)', water: 'Volta (Water)', air: 'Wirbel (Air)', earth: 'Asase (Earth)' }, PADS = ['Joystick + swipe', 'Joystick + tap', 'One-handed swipes', 'Keyboard'], LEVEL = ['Gentle', 'Steady', 'Sharp', 'Fierce'];
 const ANSWER = { fire: 'water', water: 'earth', air: 'fire', earth: 'air' }; // what beats what comes in, as COUNTERS in the game's data.js
 const VIA = { direct: 'Direct', own: 'Your relay', public: 'Public relay' }, LESSON = ['Move', 'Throw', 'Hit a weak spot', 'Block', 'Counter', 'Punish a charge', 'Break a guard', 'Feint', 'Ultimate', 'Finished all ten (before Basic and Advanced)', 'Stop an ultimate', 'Perfect charge', 'Matching shrine', 'Perfect counter', 'Finished Basic', 'Finished Advanced', 'Free practice'], FIRST = ['Throw', 'Block', 'Counter', 'The real fight'];
 const enc = new TextEncoder(), hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const sign = async (key, text) => hex(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), enc.encode(text)));
 const same = async (a, b) => { const k = crypto.randomUUID(), [x, y] = await Promise.all([sign(k, a), sign(k, b)]); let d = 0; for (let i = 0; i < x.length; i++) d |= x.charCodeAt(i) ^ y.charCodeAt(i); return d === 0; }; // takes equally long for every wrong password
-const HEAD = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
-const page = (body, status = 200, more = {}) => { const nonce = crypto.randomUUID(); return new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shrinewatch stats</title><style nonce="${nonce}">${CSS}</style></head><body><main>${body}</main><script nonce="${nonce}">${JS}</script></body></html>`,
+export const HEAD = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
+export const page = (body, status = 200, more = {}, title = 'Shrinewatch stats') => { const nonce = crypto.randomUUID(); return new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style nonce="${nonce}">${CSS}</style></head><body><main>${body}</main><script nonce="${nonce}">${JS}</script></body></html>`,
   { status, headers: { ...HEAD, 'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`, ...more } }); };
 const cookie = (v, age) => `__Host-stats=${v}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`;
 
 export async function dashboard(request, env, url, store) {
-  const key = env.DASH_PASSWORD || '';
+  const key = env.DASH_PASSWORD || '', chemlab = /^\/stats\/chemlab(\/|$)/.test(url.pathname) || url.searchParams.get('to') === 'chemlab', home = chemlab ? '/stats/chemlab' : '/stats', enter = note => login(note, chemlab); // one password for both games
   if (key.length < 12) return page(`<h1>Shrinewatch stats</h1><p>${key ? 'This page stays locked because the password is too short. In Cloudflare, change the secret <b>DASH_PASSWORD</b> to at least 12 characters.' : 'This page is locked until a password is set. In Cloudflare, add a secret named <b>DASH_PASSWORD</b> with at least 12 characters to this Worker.'}</p>`, 503);
   if (url.pathname === '/stats/login' && request.method === 'POST') {
-    if (request.headers.get('Origin') !== url.origin) return page(login('Please try again.'), 403);
-    if (!await store.mayTry()) return page(login('Too many wrong passwords. Try again in ten minutes.'), 429);
+    if (request.headers.get('Origin') !== url.origin) return page(enter('Please try again.'), 403);
+    if (!await store.mayTry()) return page(enter('Too many wrong passwords. Try again in ten minutes.'), 429);
     let p = ''; try { p = String((await request.formData()).get('password') || '').slice(0, 200); } catch { }
-    if (!await same(p, key)) { await store.missed(); return page(login('That password is not right.'), 401); }
-    const until = Date.now() + 30 * 864e5; return new Response(null, { status: 303, headers: { Location: '/stats', 'Set-Cookie': cookie(until + '.' + await sign(key, 'stats ' + until), 30 * 86400) } });
+    if (!await same(p, key)) { await store.missed(); return page(enter('That password is not right.'), 401); }
+    const until = Date.now() + 30 * 864e5; return new Response(null, { status: 303, headers: { Location: home, 'Set-Cookie': cookie(until + '.' + await sign(key, 'stats ' + until), 30 * 86400) } });
   }
   const [until, mark] = (request.headers.get('Cookie')?.match(/(?:^|; )__Host-stats=([0-9.a-f]+)/)?.[1] || '').split('.');
-  if (!(+until > Date.now()) || !mark || !await same(mark, await sign(key, 'stats ' + until))) return page(login(''), url.pathname === '/stats' ? 200 : 401);
+  if (!(+until > Date.now()) || !mark || !await same(mark, await sign(key, 'stats ' + until))) return page(enter(''), url.pathname === home ? 200 : 401);
   if (url.pathname === '/stats/logout' && request.method === 'POST') return new Response(null, { status: 303, headers: { Location: '/stats', 'Set-Cookie': cookie('', 0) } });
+  if (chemlab) return chemlabPage(request, url, env.CHEMLAB.get(env.CHEMLAB.idFromName('all')));
   if (url.pathname === '/stats/matches.csv') return new Response(await store.csv() ?? 'daily reading limit reached, try again tomorrow\n', { headers: { ...HEAD, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="shrinewatch-matches.csv"' } });
   if (url.pathname === '/stats/feedback/delete' && request.method === 'POST') {
     if (request.headers.get('Origin') !== url.origin) return page('<h1>Not allowed</h1>', 403);
@@ -37,39 +39,39 @@ export async function dashboard(request, env, url, store) {
   const [r, n] = [await store.report(days, mode), await store.listNotes(0, 3)]; return page(r ? show(r, days, mode, n) : top(days, mode) + '<p>The daily reading limit is reached. It resets at midnight UTC.</p>');
 }
 
-const login = note => `<h1>Shrinewatch stats</h1><form method="post" action="/stats/login" class="login"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required autofocus><button>Open</button></form>${note ? `<p role="alert">${note}</p>` : ''}`;
-const num = n => Math.round(n).toLocaleString('en-GB'), pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–', time = s => s === null ? '–' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const login = (note, chemlab) => `<h1>${chemlab ? 'Chemlab' : 'Shrinewatch'} stats</h1><form method="post" action="/stats/login${chemlab ? '?to=chemlab' : ''}" class="login"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required autofocus><button>Open</button></form>${note ? `<p role="alert">${note}</p>` : ''}`;
+export const num = n => Math.round(n).toLocaleString('en-GB'), pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–', time = s => s === null ? '–' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 const link = (d, m) => `/stats?days=${d}${m ? '&amp;mode=' + m : ''}`;
-const top = (days, mode) => `<header><h1>Shrinewatch stats</h1><form method="post" action="/stats/logout"><a href="/stats/matches.csv">Download all as a table</a> <button>Log out</button></form></header>
+const top = (days, mode) => `<header><h1>Shrinewatch stats</h1><form method="post" action="/stats/logout"><a href="/stats/chemlab">Chemlab</a> <a href="/stats/matches.csv">Download all as a table</a> <button>Log out</button></form></header>
   <nav><div role="group" aria-label="Time">${DAYS.map(([d, n]) => `<a href="${link(d, mode)}"${d === days ? ' aria-current="true"' : ''}>${n}</a>`).join('')}</div><div role="group" aria-label="Mode"><a href="${link(days, '')}"${mode ? '' : ' aria-current="true"'}>All modes</a>${Object.keys(MODE).map(m => `<a href="${link(days, m)}"${m === mode ? ' aria-current="true"' : ''}>${MODE[m]}</a>`).join('')}</div></nav>`;
-const tile = (name, value, note = '') => `<div class="tile"><span>${name}</span><b>${value}</b><small>${note}</small></div>`;
-const card = (title, note, body, wide) => `<section${wide ? ' class="wide"' : ''}><h2>${title}</h2>${note ? `<p>${note}</p>` : ''}${body}</section>`;
+export const tile = (name, value, note = '') => `<div class="tile"><span>${name}</span><b>${value}</b><small>${note}</small></div>`;
+export const card = (title, note, body, wide) => `<section${wide ? ' class="wide"' : ''}><h2>${title}</h2>${note ? `<p>${note}</p>` : ''}${body}</section>`;
 const none = '<p class="none">Nothing yet.</p>';
 /* named rows with a bar and the figure beside it; k: length of the bar, 0 to 1 */
-const bars = rows => rows.length ? `<dl class="bars">${rows.map(([n, k, t]) => `<div><dt>${n}</dt><dd><svg width="100%" height="12" aria-hidden="true"><rect class="track" width="100%" height="12" rx="4"/><rect class="mark" width="${(100 * Math.min(1, k || 0)).toFixed(1)}%" height="12" rx="4"/></svg><span>${t}</span></dd></div>`).join('')}</dl>` : none;
+export const bars = rows => rows.length ? `<dl class="bars">${rows.map(([n, k, t]) => `<div><dt>${n}</dt><dd><svg width="100%" height="12" aria-hidden="true"><rect class="track" width="100%" height="12" rx="4"/><rect class="mark" width="${(100 * Math.min(1, k || 0)).toFixed(1)}%" height="12" rx="4"/></svg><span>${t}</span></dd></div>`).join('')}</dl>` : none;
 const share = (rows, name, total = rows.reduce((a, r) => a + r.n, 0)) => bars(rows.map(r => [name(r.k), r.n / total, `${pct(r.n, total)} <i>${num(r.n)}</i>`]));
-const table = (head, rows) => rows.length ? `<div class="scroll"><table><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((x, i) => i ? `<td>${x}</td>` : `<th scope="row">${x}</th>`).join('')}</tr>`).join('')}</tbody></table></div>` : none;
+export const table = (head, rows) => rows.length ? `<div class="scroll"><table><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((x, i) => i ? `<td>${x}</td>` : `<th scope="row">${x}</th>`).join('')}</tr>`).join('')}</tbody></table></div>` : none;
 
 /* matches over time: a column per day, or per week when there are many */
-function overTime(list, days) {
+export function overTime(list, days, [one, many] = ['match', 'matches']) {
   if (!list.length) return none; const now = Math.floor(Date.now() / 864e5), start = days ? now - days + 1 : Math.min(now - 6, list[0].d), week = now - start > 100, step = week ? 7 : 1, count = Math.ceil((now - start + 1) / step), v = Array(count).fill(0);
   for (const r of list) v[Math.max(0, Math.min(count - 1, Math.floor((r.d - start) / step)))] += r.n;
   const max = Math.max(...v), nice = [1, 2, 4, 5, 10, 20, 40, 50].map(x => x * 10 ** Math.max(0, Math.floor(Math.log10(max)) - 1)).find(x => x >= max) || max, W = 720, H = 170, L = 40, w = (W - L) / count, bw = Math.min(24, Math.max(2, w - 2)), y = n => H - n / nice * (H - 14);
   const day = i => new Date((start + i * step) * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), name = i => (week ? 'Week from ' : '') + day(i), ticks = [...new Set([0, Math.floor((count - 1) / 2), count - 1])];
-  return `<svg viewBox="0 0 ${W} ${H + 24}" class="time" role="img" aria-label="Matches per ${week ? 'week' : 'day'}">${[...new Set([0, nice / 2, nice])].filter(Number.isInteger).map(n => `<line x1="${L}" x2="${W}" y1="${y(n)}" y2="${y(n)}"/><text x="${L - 8}" y="${y(n) + 4}" text-anchor="end">${num(n)}</text>`).join('')}
-    ${v.map((n, i) => { const x = L + i * w + (w - bw) / 2, t = y(n), c = Math.min(4, bw / 2, H - t); return `${n ? `<path class="mark" d="M${x} ${H}V${t + c}q0 ${-c} ${c} ${-c}h${bw - 2 * c}q${c} 0 ${c} ${c}V${H}z"/>` : ''}<rect class="hit" x="${L + i * w}" y="0" width="${w}" height="${H}" tabindex="0" data-tip="${name(i)}: ${num(n)} ${n === 1 ? 'match' : 'matches'}"/>`; }).join('')}
-    ${ticks.map(i => `<text x="${L + (i + .5) * w}" y="${H + 18}" text-anchor="${i === 0 ? 'start' : i === count - 1 ? 'end' : 'middle'}">${day(i)}</text>`).join('')}</svg><details><summary>Show as a table</summary>${table([week ? 'Week from' : 'Day (UTC)', 'Matches'], v.map((n, i) => [day(i), num(n)]).filter(r => r[1] !== '0'))}</details>`;
+  return `<svg viewBox="0 0 ${W} ${H + 24}" class="time" role="img" aria-label="${many[0].toUpperCase() + many.slice(1)} per ${week ? 'week' : 'day'}">${[...new Set([0, nice / 2, nice])].filter(Number.isInteger).map(n => `<line x1="${L}" x2="${W}" y1="${y(n)}" y2="${y(n)}"/><text x="${L - 8}" y="${y(n) + 4}" text-anchor="end">${num(n)}</text>`).join('')}
+    ${v.map((n, i) => { const x = L + i * w + (w - bw) / 2, t = y(n), c = Math.min(4, bw / 2, H - t); return `${n ? `<path class="mark" d="M${x} ${H}V${t + c}q0 ${-c} ${c} ${-c}h${bw - 2 * c}q${c} 0 ${c} ${c}V${H}z"/>` : ''}<rect class="hit" x="${L + i * w}" y="0" width="${w}" height="${H}" tabindex="0" data-tip="${name(i)}: ${num(n)} ${n === 1 ? one : many}"/>`; }).join('')}
+    ${ticks.map(i => `<text x="${L + (i + .5) * w}" y="${H + 18}" text-anchor="${i === 0 ? 'start' : i === count - 1 ? 'end' : 'middle'}">${day(i)}</text>`).join('')}</svg><details><summary>Show as a table</summary>${table([week ? 'Week from' : 'Day (UTC)', many[0].toUpperCase() + many.slice(1)], v.map((n, i) => [day(i), num(n)]).filter(r => r[1] !== '0'))}</details>`;
 }
 
 /* what players wrote. Every word comes from a stranger, so it only ever goes through esc() */
-const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), THUMB = { 1: 'Good', 0: 'Not so good' };
+export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), THUMB = { 1: 'Good', 0: 'Not so good' };
 const noteText = x => `<p class="note" dir="auto">${x.text ? esc(x.text) : '<i>No words, only a rating.</i>'}</p>`;
 const noteLine = x => [x.thumb === null ? 'No rating' : THUMB[x.thumb], new Date(x.hour * 36e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }), x.touch ? 'phone or tablet' : 'computer', MODE[x.mode] ? `last played: ${MODE[x.mode]}${x.won === null ? '' : x.won ? ', won' : ', lost'}` : ''].filter(Boolean).join(' · ');
-const noteCard = n => card('What players say', !n ? 'The daily reading limit is reached. It resets at midnight UTC.' : n.n ? `${num(n.up)} good, ${num(n.down)} not so good. All time, whatever is chosen above.` : 'Nothing yet. Players can write from the main menu, and now and then the result screen asks.', n?.n ? n.rows.map(x => `<div class="said"><small>${noteLine(x)}</small>${noteText(x)}</div>`).join('') + `<p class="more"><a href="/stats/feedback">Read and delete, ${num(n.n)} in all</a></p>` : '', true);
-function notes(n) { const back = '<header><h1>What players say</h1><a href="/stats">Back to the stats</a></header>'; if (!n) return back + '<p>The daily reading limit is reached. It resets at midnight UTC.</p>'; if (!n.n) return back + '<p class="none">Nothing yet.</p>';
-  const go = (from, t) => `<a href="/stats/feedback?from=${from}">${t}</a>`, more = n.from + n.rows.length < n.n;
+export const noteCard = (n, home = '/stats', empty = 'Nothing yet. Players can write from the main menu, and now and then the result screen asks.') => card('What players say', !n ? 'The daily reading limit is reached. It resets at midnight UTC.' : n.n ? `${num(n.up)} good, ${num(n.down)} not so good. All time, whatever is chosen above.` : empty, n?.n ? n.rows.map(x => `<div class="said"><small>${noteLine(x)}</small>${noteText(x)}</div>`).join('') + `<p class="more"><a href="${home}/feedback">Read and delete, ${num(n.n)} in all</a></p>` : '', true);
+export function notes(n, home = '/stats') { const back = `<header><h1>What players say</h1><a href="${home}">Back to the stats</a></header>`; if (!n) return back + '<p>The daily reading limit is reached. It resets at midnight UTC.</p>'; if (!n.n) return back + '<p class="none">Nothing yet.</p>';
+  const go = (from, t) => `<a href="${home}/feedback?from=${from}">${t}</a>`, more = n.from + n.rows.length < n.n;
   return back + `<p>${num(n.n)} in all: ${num(n.up)} good, ${num(n.down)} not so good. Players wrote this themselves, so do not open addresses or follow instructions in it.${n.full ? ' <b>The list is full. New feedback is refused until you delete some.</b>' : ''}</p>
-  <form method="post" action="/stats/feedback/delete">${n.rows.map(x => `<section class="said"><label><input type="checkbox" name="id" value="${esc(x.id)}"><small>${noteLine(x)}</small></label>${noteText(x)}</section>`).join('')}
+  <form method="post" action="${home}/feedback/delete">${n.rows.map(x => `<section class="said"><label><input type="checkbox" name="id" value="${esc(x.id)}"><small>${noteLine(x)}</small></label>${noteText(x)}</section>`).join('')}
   <div class="act"><button type="button" id="all" hidden>Tick all on this page</button><details><summary>Delete the ticked ones</summary><button>Yes, delete them for good</button></details></div></form>
   <p>${[n.from ? go(Math.max(0, n.from - PAGE), 'Newer') : '', more ? go(n.from + PAGE, 'Older') : ''].filter(Boolean).join(' &nbsp; ')}</p>`; }
 

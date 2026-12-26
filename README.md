@@ -15,3 +15,7 @@ The game sends an anonymous summary of each match to `/stats/match` unless the p
 ## Feedback
 
 Players can send a thumb and a comment of up to 500 characters to `/stats/feedback`. `src/feedback.js` checks and stores it, the stats page shows it as plain text and can delete it. Limits: 5 an hour per sender (counted in memory from a scrambled address that is never stored), 200 a day, 2,000 kept.
+
+## Chemlab
+
+[Chemlab](https://kasamens.github.io/chemlab/), another game, keeps its log here too. It sends one anonymous summary per visit to `/chemlab/visit` and feedback to `/chemlab/feedback`. `src/chemlab.js` checks and stores them in a database of their own, `src/chemlab-page.js` shows them at `/stats/chemlab`, with the same password. Do not remove the `CHEMLAB` binding or its migration: that would stop the deployment or lose the log.
