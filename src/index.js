@@ -13,7 +13,7 @@ export { Hall } from './hall.js';
 
 const GAME = ['https://shrinewatch.com', 'https://test.shrinewatch.com', 'https://kasamens.github.io']; // pages that may use this relay
 const allowed = o => GAME.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '');
-/* CrazyGames shows the game under addresses of its own. From there it may send stats and feedback, but not use the rooms */
+/* CrazyGames shows the game under addresses of its own. It may do everything there that our own website may */
 const fromGame = o => allowed(o) || /^https:\/\/([\w-]+\.)*crazygames\.com$/.test(o || '');
 const MAX_PLAYERS = 10, MAX_SIZE = 8000, MAX_PER_SECOND = 90;
 
@@ -25,7 +25,7 @@ export default {
     if (url.pathname.startsWith('/stats')) return stats(request, env, url);
     if (!code || kind === 'room' && !/^[hg]$/.test(side || '')) return new Response('Not found', { status: 404 });
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('WebSocket only', { status: 426 });
-    if (!allowed(request.headers.get('Origin'))) return new Response('Not allowed', { status: 403 });
+    if (!fromGame(request.headers.get('Origin'))) return new Response('Not allowed', { status: 403 });
     if (kind === 'hall') return env.HALLS.get(env.HALLS.idFromName(code)).fetch(request);
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   },
