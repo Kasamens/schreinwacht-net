@@ -13,6 +13,8 @@ export { Hall } from './hall.js';
 
 const GAME = ['https://shrinewatch.com', 'https://test.shrinewatch.com', 'https://kasamens.github.io']; // pages that may use this relay
 const allowed = o => GAME.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '');
+/* CrazyGames shows the game under addresses of its own. From there it may send stats and feedback, but not use the rooms */
+const fromGame = o => allowed(o) || /^https:\/\/([\w-]+\.)*crazygames\.com$/.test(o || '');
 const MAX_PLAYERS = 10, MAX_SIZE = 8000, MAX_PER_SECOND = 90;
 
 export default {
@@ -39,7 +41,7 @@ async function stats(request, env, url) {
 /* one summary: checked, then stored */
 async function take(request, size, clean, save) {
   if (request.method !== 'POST') return new Response('POST only', { status: 405 });
-  if (!allowed(request.headers.get('Origin'))) return new Response('Not allowed', { status: 403 });
+  if (!fromGame(request.headers.get('Origin'))) return new Response('Not allowed', { status: 403 });
   if (+request.headers.get('Content-Length') > size) return new Response('Too big', { status: 413 });
   const text = await request.text(); let m = null; try { m = text.length <= size ? clean(JSON.parse(text)) : null; } catch { }
   if (!m) return new Response('Not a summary', { status: 400 });
@@ -55,7 +57,7 @@ async function chemlab(request, env, url) {
 
 /* the game reads the answer, so that it can tell the player whether the words arrived */
 async function feedback(request, store) {
-  const origin = request.headers.get('Origin'); if (!allowed(origin)) return new Response('Not allowed', { status: 403 });
+  const origin = request.headers.get('Origin'); if (!fromGame(origin)) return new Response('Not allowed', { status: 403 });
   const answer = status => new Response(null, { status, headers: { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } });
   if (+request.headers.get('Content-Length') > 4000) return answer(413);
   const text = await request.text(); let m = null; try { m = text.length <= 4000 ? cleanNote(JSON.parse(text)) : null; } catch { }

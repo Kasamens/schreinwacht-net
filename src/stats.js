@@ -18,7 +18,7 @@ export function clean(x) {
   if (!x || typeof x !== 'object' || !/^[0-9a-z]{16}$/.test(x.id) || !/^[0-9a-z]{1,12}$/.test(x.ver) || !one(x.mode, MODES) || !one(x.end, ENDS) || !int(x.secs, 3, 3600) || !int(x.rounds, 1, 9) || !Array.isArray(x.sides) || x.sides.length !== 2) return null;
   const m = { id: x.id, ver: x.ver, mode: x.mode, end: x.end, secs: x.secs, rounds: x.rounds, win: maybe(x.win, 0, 2), level: maybe(x.level, 0, 3), step: maybe(x.step, 0, 3), lesson: maybe(x.lesson, 0, 16), skipped: maybe(x.skipped, 0, 200),
     via: x.via === undefined || x.via === null ? null : one(x.via, VIA) ? x.via : NaN, trip: maybe(x.trip, 0, 5000), wait: maybe(x.wait, 0, 1000), sides: [] };
-  m.run = maybe(x.run, 0, 99); m.at = m.r = null; const more = x.r !== undefined;
+  m.run = maybe(x.run, 0, 99); m.site = maybe(x.site, 0, 1); /* 0 our own website, 1 CrazyGames */ m.at = m.r = null; const more = x.r !== undefined;
   if (more) { if (m.run === null || !Array.isArray(x.r) || x.r.length > 5 || !Array.isArray(x.at) || x.at.length !== 4 || x.at.some(v => !int(v, 0, 3))) return null; m.at = x.at; m.r = [];
     for (const r of x.r) { if (!Array.isArray(r) || r.length !== 4 || !int(r[0], 0, 2) || !int(r[1], 0, 200) || !int(r[2], 0, 1)) return null; const first = maybe(r[3], 0, 2); if (Number.isNaN(first)) return null; m.r.push([r[0], r[1], r[2], first]); } }
   if ((x.end === 'finished') !== (m.win !== null) || (x.mode === 'online') !== (m.via !== null)) return null;
@@ -37,7 +37,7 @@ export class Stats extends DurableObject {
       CREATE TABLE IF NOT EXISTS usage (day INTEGER PRIMARY KEY, saves INTEGER, reads INTEGER);
       CREATE TABLE IF NOT EXISTS rounds (id TEXT, nr INTEGER, win INTEGER, secs INTEGER, sudden INTEGER, first INTEGER, PRIMARY KEY (id, nr)) WITHOUT ROWID;`);
     const add = (table, cols) => { const have = this.sql.exec(`SELECT name FROM pragma_table_info('${table}')`).toArray().map(r => r.name); for (const c of cols) if (!have.includes(c)) this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${c} INTEGER`); };
-    add('matches', ['run', ...AT]); add('sides', ['fps', 'slow', ...MORE]); this.ready = new Map(); this.notes = new Notes(this); }
+    add('matches', ['run', 'site', ...AT]); add('sides', ['fps', 'slow', ...MORE]); this.ready = new Map(); this.notes = new Notes(this); }
   all(q, ...a) { const c = this.sql.exec(q, ...a), rows = c.toArray(); this.read = (this.read || 0) + c.rowsRead; return rows; }
   used(day) { return this.all('SELECT saves, reads FROM usage WHERE day = ?', day)[0] || { saves: 0, reads: 0 }; }
   use(day, saves, reads) { this.sql.exec('INSERT INTO usage VALUES (?1, ?2, ?3) ON CONFLICT (day) DO UPDATE SET saves = saves + ?2, reads = reads + ?3', day, saves, reads); }
@@ -49,8 +49,8 @@ export class Stats extends DurableObject {
     const old = this.all('SELECT end, secs FROM matches WHERE id = ?', m.id)[0], rank = e => ENDS.length - ENDS.indexOf(e), known = this.all('SELECT side, pads, fps, slow FROM sides WHERE id = ? ORDER BY side', m.id), put = (table, row) => { const k = Object.keys(row); this.sql.exec(`INSERT OR REPLACE INTO ${table} (${k.join()}) VALUES (${k.map(() => '?').join()})`, ...Object.values(row)); };
     this.ctx.storage.transactionSync(() => {
       if (!old || rank(m.end) > rank(old.end) || m.end === old.end && m.end !== 'finished' && m.secs >= old.secs) {
-        const { id, ver, mode, end, secs, rounds, win, level, step, lesson, skipped, via, trip, wait, run } = m, named = (keys, v) => Object.fromEntries(keys.map((k, i) => [k, v?.[i] ?? null]));
-        put('matches', { id, hour, ver, mode, end, secs, rounds, win, level, step, lesson, skipped, via, trip, wait, run, ...named(AT, m.at) });
+        const { id, ver, mode, end, secs, rounds, win, level, step, lesson, skipped, via, trip, wait, run, site } = m, named = (keys, v) => Object.fromEntries(keys.map((k, i) => [k, v?.[i] ?? null]));
+        put('matches', { id, hour, ver, mode, end, secs, rounds, win, level, step, lesson, skipped, via, trip, wait, run, site, ...named(AT, m.at) });
         m.sides.forEach((s, side) => put('sides', { id, side, clan: s.clan, human: s.human, pads: s.pads ?? known[side]?.pads ?? null, fps: s.fps ?? known[side]?.fps ?? null, slow: s.slow ?? known[side]?.slow ?? null, ...named(COUNTS, s.n), ...named(MORE, s.x) }));
         (m.r || []).forEach(([win, secs, sudden, first], nr) => put('rounds', { id, nr, win, secs, sudden, first }));
       } else m.sides.forEach((s, i) => { if (s.pads !== null && known[i]?.pads === null || s.fps !== null && known[i]?.fps === null) this.sql.exec('UPDATE sides SET pads = coalesce(pads, ?), fps = coalesce(fps, ?), slow = coalesce(slow, ?) WHERE id = ? AND side = ?', s.pads, s.fps, s.slow, m.id, i); });
@@ -87,6 +87,7 @@ export class Stats extends DurableObject {
         sum(m.end = 'finished' AND s.human = 1 AND o.human = 1 AND o.clan <> s.clan) n, sum(m.end = 'finished' AND s.human = 1 AND o.human = 1 AND o.clan <> s.clan AND m.win = s.side) won ${J} JOIN sides o ON o.id = s.id AND o.side = 1 - s.side WHERE ${fight} GROUP BY 1`),
       moves: q(`SELECT CASE WHEN m.win = s.side THEN 'won' ELSE 'lost' END k, ${per} ${J} WHERE ${fight} AND s.human = 1 AND m.end = 'finished' AND m.win < 2 GROUP BY 1`),
       training: q(`SELECT m.lesson k, count(*) n, sum(m.skipped) skipped FROM matches m WHERE ${W} AND m.mode = 'train' GROUP BY 1 ORDER BY 1`),
+      sites: q(`SELECT coalesce(m.site, 0) k, count(*) n, sum(m.end = 'finished') done, sum(m.mode = 'first' AND coalesce(m.run, 0) = 0) started, sum(m.mode = 'first' AND coalesce(m.run, 0) = 0 AND m.end = 'finished') ended, sum(m.mode = 'arcade') arcade, sum(m.mode = 'cpu') duel, sum(m.mode = 'train') train, sum(m.mode = 'online') net FROM matches m WHERE ${W} GROUP BY 1 ORDER BY 1`),
       first: q(`SELECT m.lesson k, count(*) n, sum(m.end = 'finished' AND m.win = 0) won, sum(m.end = 'finished' AND m.win <> 0) lost, sum(m.end <> 'finished') stopped, sum(m.run > 0) again FROM matches m WHERE ${W} AND m.mode = 'first' GROUP BY 1 ORDER BY 1`),
       online: q(`SELECT m.via k, count(*) n, sum(m.end = 'lost') lost, avg(m.wait) wait, avg(m.trip) trip FROM matches m WHERE ${W} AND m.mode = 'online' GROUP BY 1 ORDER BY 2 DESC`),
       /* from here on only matches that have the newer numbers */
