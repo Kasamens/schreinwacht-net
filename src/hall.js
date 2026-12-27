@@ -99,7 +99,7 @@ export class Hall extends DurableObject {
       if (Object.keys(this.keys).length >= MAX_KEYS && old) delete this.keys[old];
       this.keys[id] = key;
     }
-    ws.serializeAttachment({ id, name: String(name ?? '').slice(0, 12), at: Date.now() });
+    ws.serializeAttachment({ id, name: String(name ?? '').slice(0, 20), at: Date.now() });
     this.hub.changed = true; // they may have missed something
     return true;
   }
