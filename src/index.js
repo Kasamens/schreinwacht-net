@@ -13,8 +13,8 @@ export { Hall } from './hall.js';
 
 const GAME = ['https://shrinewatch.com', 'https://test.shrinewatch.com', 'https://kasamens.github.io']; // pages that may use this relay
 const allowed = o => GAME.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '');
-/* CrazyGames shows the game under addresses of its own. It may do everything there that our own website may */
-const fromGame = o => allowed(o) || /^https:\/\/([\w-]+\.)*crazygames\.com$/.test(o || '');
+/* CrazyGames and itch.io show the game under addresses of their own (itch.io: html-classic.itch.zone). It may do everything there that our own website may */
+const fromGame = o => allowed(o) || /^https:\/\/(([\w-]+\.)*crazygames\.com|[\w-]+\.itch\.zone)$/.test(o || '');
 const MAX_PLAYERS = 10, MAX_SIZE = 8000, MAX_PER_SECOND = 90;
 
 export default {
